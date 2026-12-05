@@ -76,17 +76,24 @@ cl /nologo /std:c++17 /EHsc /W4 /I "release\stable-1.x\src" "release\stable-1.x\
 - `assets/` — demo GIF
 - `dev/skcui.hpp` — development header
 - `release/stable/` — current component API and full example
-- `release/stable 1.x/` — C++17 function API and full example
+- `release/stable-1.x/` — C++17 function API and full example
 - `docs/` — current API reference and historical release notes
 
 See the [release index](release/README.md) for package details.
+
+## Planned Features
+
+- A video/image player that accepts a wide variety of formats.
+- Ncurses style terminal locking and character array/vector.
+- Ability to choose between KV or vectors.
+- More customizability out of the box.
 
 ## Documentation
 
 - [Current API reference](docs/api.md)
 - [Stable setup guide](release/stable/README.md)
-- [Stable 1.x setup guide](release/stable-1.x/README.md)
-- [Stable 1.x API reference](release/stable-1.x/docs/api.md)
+- [Stable-1.x setup guide](release/stable-1.x/README.md)
+- [Stable-1.x API reference](release/stable-1.x/docs/api.md)
 
 ## License
 
