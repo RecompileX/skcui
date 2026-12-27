@@ -5,7 +5,7 @@ See https://github.com/RecompileX/skcui/blob/main/LICENSE for full licence text.
 #pragma once
 
 #include <algorithm>
-#include <chrono>
+#include <cerrno>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
@@ -13,7 +13,7 @@ See https://github.com/RecompileX/skcui/blob/main/LICENSE for full licence text.
 #include <iostream>
 #include <optional>
 #include <string>
-#include <thread>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -21,10 +21,12 @@ See https://github.com/RecompileX/skcui/blob/main/LICENSE for full licence text.
 
 #ifdef _WIN32
 #include <conio.h>
-#else
+#elif defined(__linux__) || defined(__APPLE__)
 #include <sys/select.h>
 #include <termios.h>
 #include <unistd.h>
+#else
+#error SKCUI is only supported on Windows, Linux, and Mac Os.
 #endif
 
 namespace skcui {
@@ -33,7 +35,6 @@ namespace skcui {
     inline constexpr char KEY_ENTER = '\x0A';
     inline constexpr char KEY_ESC = '\x1b';
     inline constexpr char KEY_BACKSPACE = '\x08';
-    inline constexpr char KEY_NONE = '\x00';
 
     inline char getKey();
     inline void clearScreen() {
@@ -137,6 +138,13 @@ namespace skcui {
 
             Menu(std::vector<std::string> opts) : options(std::move(opts)) {}
 
+            template <typename... Labels>
+                requires (sizeof...(Labels) > 0 &&
+                    (std::constructible_from<std::string, Labels&&> && ...))
+                    
+            explicit Menu(Labels&&... labels)
+                : options{std::string(std::forward<Labels>(labels))...} {}
+
         private:
             std::size_t selected = 0;
             friend void skcui::display::render(Menu&);
@@ -149,6 +157,9 @@ namespace skcui {
             Checkbox(std::vector<std::pair<std::string, bool>> opts)
                 : checkboxName(std::move(opts)) {
             }
+
+            Checkbox(std::initializer_list<std::pair<std::string, bool>> options)
+                : checkboxName(options) {}
 
         private:
             std::size_t selected = 0;
@@ -246,18 +257,8 @@ namespace skcui {
                     },
                     menu.addOn[x]);
             }
-            bool firstRun = true;
             while (running) {
-                char input = '\0';
-                if (!firstRun) {
-                    input = getKey();
-                }
-                const char key = input;
-                if (key == KEY_NONE && !firstRun) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                    continue;
-                }
-                firstRun = false;
+                const char key = getKey();
                 clearScreen();
                 if (key == KEY_UP && menu.selected > 0) {
                     menu.selected--;
@@ -312,18 +313,8 @@ namespace skcui {
                     },
                     cb.addOn[x]);
             }
-            bool firstRun = true;
             while (running) {
-                char input = '\0';
-                if (!firstRun) {
-                    input = getKey();
-                }
-                const char key = input;
-                if (key == KEY_NONE && !firstRun) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                    continue;
-                }
-                firstRun = false;
+                const char key = getKey();
                 clearScreen();
                 if (key == KEY_UP && cb.selected > 0) {
                     cb.selected--;
@@ -371,99 +362,136 @@ namespace skcui {
     }
     inline char getKey() {
 #ifdef _WIN32
-        int key = _getch();
+        while (true) {
+            int key = _getch();
 
-        if (key == '\r') {
-            return KEY_ENTER;
-        }
-
-        if (key == 8) {
-            return KEY_BACKSPACE;
-        }
-
-        if (key == 27) {
-            return KEY_ESC;
-        }
-
-        if (key == 0 || key == 224) {
-            key = _getch();
-
-            if (key == 72)
-                return KEY_UP;
-            if (key == 80)
-                return KEY_DOWN;
-
-            return KEY_NONE;
-        }
-
-        return static_cast<char>(key);
-
-#elif defined(__linux__) || defined(__APPLE__)
-        termios oldt{};
-
-        if (tcgetattr(STDIN_FILENO, &oldt) == -1) {
-            return KEY_NONE;
-        }
-
-        termios newt = oldt;
-        newt.c_lflag &= ~(ICANON | ECHO);
-
-        if (tcsetattr(STDIN_FILENO, TCSANOW, &newt) == -1) {
-            return KEY_NONE;
-        }
-
-        unsigned char key = 0;
-
-        if (read(STDIN_FILENO, &key, 1) != 1) {
-            tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
-            return KEY_NONE;
-        }
-
-        if (key == '\n' || key == '\r') {
-            key = KEY_ENTER;
-        }
-
-        else if (key == 127 || key == 8) {
-            key = KEY_BACKSPACE;
-        }
-
-        else if (key == KEY_ESC) {
-            auto readNext = [](unsigned char& character) -> bool {
-                fd_set input;
-                FD_ZERO(&input);
-                FD_SET(STDIN_FILENO, &input);
-
-                timeval timeout{};
-                timeout.tv_usec = 30000;
-
-                if (select(STDIN_FILENO + 1, &input, nullptr, nullptr, &timeout) <= 0) {
-                    return false;
+            if (key == 0 || key == 224) {
+                switch (_getch()) {
+                    case 72: return KEY_UP;
+                    case 80: return KEY_DOWN;
+                    default: continue;
                 }
+            }
 
-                return read(STDIN_FILENO, &character, 1) == 1;
-                };
+            switch (key) {
+                case '\r':
+                case '\n': return KEY_ENTER;
+                case 8:    return KEY_BACKSPACE;
+                case 27:   return KEY_ESC;
+            }
 
-            unsigned char first = 0;
-            unsigned char second = 0;
-
-            if (readNext(first) && first == '[' && readNext(second)) {
-                if (second == 'A') {
-                    key = KEY_UP;
-                }
-                else if (second == 'B') {
-                    key = KEY_DOWN;
-                }
+            if (key >= 32 && key != 127) {
+                return static_cast<char>(key);
             }
         }
 
-        if (tcsetattr(STDIN_FILENO, TCSANOW, &oldt) == -1) {
-            return KEY_NONE;
+#elif defined(__linux__) || defined(__APPLE__)
+        termios original{};
+
+        if (tcgetattr(STDIN_FILENO, &original) == -1) {
+            return KEY_ESC;
         }
 
-        return static_cast<char>(key);
+        termios raw = original;
+        raw.c_lflag &= ~(ICANON | ECHO);
+        raw.c_cc[VMIN] = 1;
+        raw.c_cc[VTIME] = 0;
 
-#else
-        return KEY_NONE;
+        if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) == -1) {
+            return KEY_ESC;
+        }
+
+        struct TerminalGuard {
+            termios settings;
+
+            ~TerminalGuard() {
+                tcsetattr(STDIN_FILENO, TCSANOW, &settings);
+            }
+        } guard{original};
+
+        auto readNext = [](unsigned char& byte) -> int {
+            fd_set input;
+            FD_ZERO(&input);
+            FD_SET(STDIN_FILENO, &input);
+
+            timeval timeout{};
+            timeout.tv_usec = 30000;
+
+            int ready = select(
+                STDIN_FILENO + 1, &input, nullptr, nullptr, &timeout
+            );
+
+            if (ready <= 0) {
+                return ready;
+            }
+
+            return read(STDIN_FILENO, &byte, 1) == 1 ? 1 : -1;
+        };
+
+        while (true) {
+            unsigned char key{};
+
+            // Block until a key is pressed.
+            if (read(STDIN_FILENO, &key, 1) != 1) {
+                return KEY_ESC;
+            }
+
+            switch (key) {
+                case '\r':
+                case '\n': return KEY_ENTER;
+                case 8:
+                case 127:  return KEY_BACKSPACE;
+            }
+
+            if (key == KEY_ESC) {
+                unsigned char prefix{};
+
+                // Distinguish standalone Escape from a key sequence.
+                if (readNext(prefix) <= 0) {
+                    return KEY_ESC;
+                }
+
+                if (prefix != '[' && prefix != 'O') {
+                    continue;
+                }
+
+                unsigned char byte{};
+
+                // Consume the complete CSI or SS3 sequence.
+                while (true) {
+                    int status = readNext(byte);
+
+                    if (status < 0) {
+                        return KEY_ESC;
+                    }
+
+                    if (status == 0) {
+                        break;
+                    }
+
+                    if (byte >= 0x40 && byte <= 0x7E) {
+                        switch (byte) {
+                            case 'A': return KEY_UP;
+                            case 'B': return KEY_DOWN;
+                        }
+
+                        break;
+                    }
+
+                    if (byte < 0x20 || byte > 0x3F) {
+                        break;
+                    }
+                }
+
+                // Ignore unsupported keys and resume blocking.
+                continue;
+            }
+
+            if (key >= 32) {
+                return static_cast<char>(key);
+            }
+        }
+
 #endif
     }
 }
