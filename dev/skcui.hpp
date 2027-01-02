@@ -1,5 +1,5 @@
 /* SKCUI - Simple Keyboard Console UI
-Copyright (c) 2026 RecompileX
+Copyright (c) 2027 RecompileX
 Licensed under the MIT License.
 See https://github.com/RecompileX/skcui/blob/main/LICENSE for full licence text.
 */
